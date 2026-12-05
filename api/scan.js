@@ -7,6 +7,6 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 's-maxage=300');
     res.status(200).json(data);
   } catch (e) {
-    res.status(400).json({ error: e.message });
+    res.status(400).json({ error: e.message, log: e.log });
   }
 }

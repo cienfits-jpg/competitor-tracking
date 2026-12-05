@@ -4,7 +4,7 @@
 :root{--bg:#f5f4f0;--card:#fff;--ink:#1b1b18;--mute:#6d6c65;--line:#e2e0d8;--acc:#1f5c46}
 @media(prefers-color-scheme:dark){:root{--bg:#141513;--card:#1e201d;--ink:#eeede8;--mute:#a2a198;--line:#33352f;--acc:#6fc3a0}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-main{max-width:1100px;margin:auto;padding:28px 16px}h1{margin:0 0 4px}p{color:var(--mute);margin:4px 0}
+main{max-width:1100px;margin:auto;padding:28px 16px}h1{margin:0 0 4px}p{color:var(--mute);margin:4px 0}#msg{white-space:pre-line;overflow-wrap:anywhere}
 form,.bar,.chips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
 input{flex:1;min-width:220px;padding:11px 13px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
 button{padding:10px 15px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
@@ -35,14 +35,14 @@ const TABS={n7:['New: 7 din','added',7],n30:['New: 30 din','added',30],u7:['Upda
 function list(k){const[,f,days]=TABS[k],q=$('q').value.toLowerCase().trim();
  return data.items.filter(p=>age(p[f])>=0&&age(p[f])<=days&&(!q||[p.name,p.type,p.tags,p.url].join(' ').toLowerCase().includes(q))).sort((a,b)=>Date.parse(b[f])-Date.parse(a[f]))}
 function render(){
- $('tabs').replaceChildren(...Object.keys(TABS).filter(k=>data.dateType==='published'||k[0]==='u').map(k=>{const b=el('button',TABS[k][0]+' ('+list(k).length+')',k===tab?'on':'');b.onclick=()=>{tab=k;render()};return b}));
+ $('tabs').replaceChildren(...Object.keys(TABS).filter(k=>data.dateType==='published'||k[0]===(data.dateType==='feed'?'n':'u')).map(k=>{const b=el('button',TABS[k][0]+' ('+list(k).length+')',k===tab?'on':'');b.onclick=()=>{tab=k;render()};return b}));
  shown=list(tab);
  $('grid').replaceChildren(...shown.map(p=>{const c=el('article','','card');
   if(ok(p.image)){const i=el('img');i.src=p.image;i.loading='lazy';i.alt='';c.append(i)}
   const d=el('div'),a=el('a',p.name);if(ok(p.url)){a.href=p.url;a.target='_blank';a.rel='noopener noreferrer'}d.append(a);
   if(p.price!=null)d.append(el('small','Price: '+data.currency+' '+p.price));
   if(p.added)d.append(el('small','Publish: '+date(p.added)));
-  d.append(el('small',(data.dateType==='lastmod'?'Sitemap lastmod: ':'Last update: ')+date(p.updated)));
+  if(p.updated)d.append(el('small',(data.dateType==='lastmod'?'Sitemap lastmod: ':'Last update: ')+date(p.updated)));
   if(p.created&&p.added&&Date.parse(p.added)-Date.parse(p.created)>30*864e5)d.append(el('small','Purana product, dobara publish hua (bana: '+date(p.created)+')'));
   if(p.available===false)d.append(el('small','Out of stock'));
   c.append(d);return c}));
@@ -53,10 +53,10 @@ function chips(){$('saved').replaceChildren(...saved().map(u=>{const b=el('butto
 async function run(){
  $('go').disabled=true;$('out').hidden=true;$('msg').textContent='Scan ho raha hai, bare store mein 1 minute tak lag sakta hai...';
  try{const r=await fetch('/api/scan?url='+encodeURIComponent($('url').value));
-  const j=await r.json().catch(()=>({error:'Server error ya timeout ('+r.status+')'}));if(!r.ok||j.error)throw Error(j.error||'Error');
-  data=j;tab=j.dateType==='published'?'n7':'u7';$('q').value='';
+  const j=await r.json().catch(()=>({error:'Server error ya timeout ('+r.status+')'}));if(!r.ok||j.error)throw Error([j.error||'Error',...(j.log||[])].join('\n'));
+  data=j;tab=j.dateType==='lastmod'?'u7':'n7';$('q').value='';
   $('info').textContent=j.platform+' | Source: '+j.source+' | '+j.total+' products check hue | Scan: '+date(j.scannedAt)+(j.latest?' | Aakhri update: '+j.latest.name+' ('+date(j.latest.updated)+')':'');
-  const notes=[j.warning,j.dateType==='lastmod'?'Is site se publish date nahi mili. Neeche sirf sitemap ki update date hai, ye zaroori nahi ke naya product ho.':null].filter(Boolean);
+  const notes=[j.warning,j.dateType==='feed'?'Data product feed se hai: publish date milti hai, update date nahi.':null,j.dateType==='lastmod'?'Is site se publish date nahi mili. Neeche sirf sitemap ki update date hai, ye zaroori nahi ke naya product ho.':null].filter(Boolean);
   $('note').textContent=notes.join(' ');$('note').hidden=!notes.length;
   $('out').hidden=false;$('msg').textContent='';render();
   try{localStorage.setItem('stores',JSON.stringify([j.store,...saved().filter(x=>x!==j.store)].slice(0,12)))}catch{}chips();

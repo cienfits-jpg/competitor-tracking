@@ -11,6 +11,7 @@ CLI se: folder mein `npx vercel --prod`
 ## Data kahan se aata hai
 - Shopify: /products.json (published_at, created_at, updated_at)
 - WooCommerce: /wp-json/wp/v2/product (publish aur modified date)
+- WordPress product feed: /?post_type=product&feed=rss2 (sirf publish date)
 - Baqi sites: sitemap.xml (sirf lastmod, "new" nahi dikhaya jata)
 
 ## Limits

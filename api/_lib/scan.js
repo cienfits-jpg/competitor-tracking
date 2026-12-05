@@ -78,11 +78,36 @@ async function woo(origin, get, start, now) {
   return { platform: 'WooCommerce', source: '/wp-json/wp/v2/product', dateType: 'published', currency: '', items: [...items.values()], warning };
 }
 
+// WordPress product RSS feed: pubDate = asli publish date (update date nahi hoti)
+async function feed(origin, get, start, now) {
+  const items = new Map(); let warning = null;
+  for (let page = 1; page <= 30; page++) {
+    const r = await safe(get, `${origin}/?post_type=product&feed=rss2&paged=${page}`);
+    if (!r || r.status !== 200 || !/<rss[\s>]/i.test(r.body)) {
+      if (page > 1 && r?.status !== 404) warning = 'Feed ke kuch pages load nahi hue, list adhoori ho sakti hai.';
+      break;
+    }
+    let oldest = Infinity, fresh = 0;
+    for (const m of r.body.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+      const tag = t => { const x = m[1].match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`, 'i')); return x ? decode(x[1]) : null; };
+      const url = tag('link'), added = iso(tag('pubDate'));
+      if (!url || !added || items.has(url)) continue;
+      if (!/post_type=product/.test(tag('guid') || '') && !/\/product\//.test(url)) continue; // blog posts nahi
+      fresh++; oldest = Math.min(oldest, Date.parse(added));
+      items.set(url, { name: tag('title'), url, image: null, price: null, type: '', tags: '', available: null, created: added, added, updated: null });
+    }
+    if (!fresh || oldest < now - 31 * DAY) break;
+    if (page === 30 || Date.now() - start > BUDGET) { warning = 'Scan limit aa gayi, list adhoori ho sakti hai.'; break; }
+  }
+  if (!items.size) return null;
+  return { platform: 'WordPress (product feed)', source: 'RSS product feed', dateType: 'feed', currency: '', items: [...items.values()], warning };
+}
+
 // Fallback: sitemap sirf "lastmod" deta hai, is liye ise NEW product nahi kaha jata
 async function sitemap(origin, get, start) {
   const robots = await safe(get, `${origin}/robots.txt`);
   const queue = robots?.status === 200 ? [...robots.body.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map(m => m[1]) : [];
-  if (!queue.length) queue.push(`${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`);
+  queue.push(...['sitemap.xml', 'sitemap_index.xml', 'product-sitemap.xml', 'wp-sitemap.xml'].map(f => `${origin}/${f}`));
   const seen = new Set(); const items = new Map(); let warning = null;
   while (queue.length) {
     if (seen.size >= 30 || Date.now() - start > BUDGET) { warning = 'Sitemap bohat bara hai, list adhoori ho sakti hai.'; break; }
@@ -118,8 +143,19 @@ async function sitemap(origin, get, start) {
 export async function scan(input, get, now = Date.now()) {
   const origin = normalizeUrl(input);
   const start = Date.now();
-  const result = await shopify(origin, get, start) || await woo(origin, get, start, now) || await sitemap(origin, get, start);
-  if (!result) throw new Error('Is site se product data nahi mila. Site block kar rahi hai ya public data nahi deti.');
+  const log = [];
+  const traced = async url => {
+    const path = url.replace(origin, '');
+    try { const r = await get(url); log.push(`${path} → ${r.status}`); return r; }
+    catch (e) { log.push(`${path} → ${e.message}`); throw e; }
+  };
+  const result = await shopify(origin, traced, start) || await woo(origin, traced, start, now)
+    || await feed(origin, traced, start, now) || await sitemap(origin, traced, start);
+  if (!result) {
+    const blocked = log.some(l => /→ (401|403|429|503)$/.test(l));
+    const reason = blocked ? 'Site ne request refuse ki (bot protection ya access band).' : 'Product data wale public links nahi mile ya samajh nahi aaye.';
+    throw Object.assign(new Error('Is site se product data nahi mila. ' + reason), { log: log.slice(0, 20) });
+  }
   const within = (d, days) => d && now - Date.parse(d) >= 0 && now - Date.parse(d) <= days * DAY;
   const items = result.items.filter(p => within(p.added, 30) || within(p.updated, 30));
   items.sort((a, b) => Date.parse(b.added || b.updated) - Date.parse(a.added || a.updated));
