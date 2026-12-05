@@ -146,14 +146,19 @@ export async function scan(input, get, now = Date.now()) {
   const log = [];
   const traced = async url => {
     const path = url.replace(origin, '');
-    try { const r = await get(url); log.push(`${path} → ${r.status}`); return r; }
+    try {
+      let r = await get(url);
+      if ([502, 504].includes(r.status) && Date.now() - start < 20000) { await new Promise(f => setTimeout(f, 1500)); r = await get(url); } // aik dafa retry
+      log.push(`${path} → ${r.status}`); return r;
+    }
     catch (e) { log.push(`${path} → ${e.message}`); throw e; }
   };
   const result = await shopify(origin, traced, start) || await woo(origin, traced, start, now)
     || await feed(origin, traced, start, now) || await sitemap(origin, traced, start);
   if (!result) {
     const blocked = log.some(l => /→ (401|403|429|503)$/.test(l));
-    const reason = blocked ? 'Site ne request refuse ki (bot protection ya access band).' : 'Product data wale public links nahi mile ya samajh nahi aaye.';
+    const down = log.some(l => /→ 5(00|02|04|2\d)$/.test(l));
+    const reason = down ? 'Site ke server ne error diya (5xx). Site down ho sakti hai ya automated requests rok rahi hai. Thori der baad dobara try karo.' : blocked ? 'Site ne request refuse ki (bot protection ya access band).' : 'Product data wale public links nahi mile ya samajh nahi aaye.';
     throw Object.assign(new Error('Is site se product data nahi mila. ' + reason), { log: log.slice(0, 20) });
   }
   const within = (d, days) => d && now - Date.parse(d) >= 0 && now - Date.parse(d) <= days * DAY;
