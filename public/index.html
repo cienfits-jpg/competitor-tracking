@@ -17,6 +17,7 @@ small{display:block;color:var(--mute)}
 </style></head><body><main>
 <h1>Competitor Tracker</h1><p>Kisi bhi store ka URL daalo aur uske naye products aur updates dekho.</p>
 <form id="f"><input id="url" placeholder="example-jacket-store.com" required><button class="go" id="go">Scan</button></form>
+<p>Scan fail ho? Browser mein product-sitemap.xml kholo, Ctrl+S se save karo aur yahan upload karo: <input type="file" id="file" accept=".xml,text/xml" multiple></p>
 <div class="chips" id="saved"></div>
 <section id="out" hidden>
 <p id="info"></p><p class="note" id="note" hidden></p>
@@ -67,5 +68,21 @@ $('f').onsubmit=e=>{e.preventDefault();run()};$('q').oninput=render;
 $('csv').onclick=()=>{const cell=v=>{let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
  const rows=[['Name','Link','Price','Published','Updated'],...shown.map(p=>[p.name,p.url,p.price,p.added,p.updated])];
  const a=el('a');a.href=URL.createObjectURL(new Blob(['﻿'+rows.map(r=>r.map(cell).join(',')).join('\n')],{type:'text/csv'}));a.download='products-'+tab+'.csv';a.click()};
+$('file').onchange=async e=>{
+ try{const map=new Map();
+  for(const f of e.target.files){const doc=new DOMParser().parseFromString((await f.text()).trim(),'application/xml');
+   for(const u of doc.getElementsByTagName('url')){const get=t=>u.getElementsByTagName(t)[0]?.textContent.trim()||null;
+    const url=get('loc');if(!ok(url))continue;const path=new URL(url).pathname;if(/^\/shop\/?$/.test(path)||path==='/')continue;
+    const name=get('image:title')||path.split('/').filter(Boolean).pop().replace(/\.html?$/,'').replace(/[-_]+/g,' ');
+    map.set(url,{name,url,image:get('image:loc'),price:null,type:'',tags:'',available:null,created:null,added:null,updated:get('lastmod')})}}
+  const items=[...map.values()];if(!items.length)throw Error('File mein product links nahi mile. Asli XML sitemap file upload karo.');
+  const latest=items.filter(p=>p.updated).sort((a,b)=>Date.parse(b.updated)-Date.parse(a.updated))[0];
+  data={dateType:'lastmod',currency:'',items,scannedAt:new Date().toISOString()};tab='u7';$('q').value='';
+  $('info').textContent='Uploaded sitemap | '+items.length+' links'+(latest?' | Aakhri update: '+latest.name+' ('+date(latest.updated)+')':'');
+  $('note').textContent='Ye sitemap ki update date hai, naye product ki guarantee nahi.';$('note').hidden=false;
+  $('out').hidden=false;$('msg').textContent='';render();
+ }catch(err){$('out').hidden=true;$('msg').textContent=err.message}
+ e.target.value='';
+};
 chips();
 </script></body></html>
